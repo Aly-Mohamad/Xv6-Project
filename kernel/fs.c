@@ -394,20 +394,20 @@ ireclaim(int dev)
 
 // Inode content
 //
-// The content (data) associated with each inode is stored
-// in blocks on the disk. The first NDIRECT block numbers
-// are listed in ip->addrs[].  The next NINDIRECT blocks are
-// listed in block ip->addrs[NDIRECT].
+// The first NDIRECT entries in ip->addrs[] are direct data blocks.
+// ip->addrs[NDIRECT] points to a singly-indirect block, and
+// ip->addrs[NDIRECT+1] points to a doubly-indirect block.
 
 // Return the disk block address of the nth block in inode ip.
-// If there is no such block, bmap allocates one.
-// returns 0 if out of disk space.
+// Allocate missing address/data blocks as needed. Return 0 if the
+// disk is full. Caller must hold ip->lock.
 static uint
 bmap(struct inode *ip, uint bn)
 {
   uint addr, *a;
   struct buf *bp;
 
+  // Direct addressing
   if(bn < NDIRECT){
     if((addr = ip->addrs[bn]) == 0){
       addr = balloc(ip->dev);
@@ -417,18 +417,21 @@ bmap(struct inode *ip, uint bn)
     }
     return addr;
   }
+
   bn -= NDIRECT;
 
+  // Singly-indirect addressing
   if(bn < NINDIRECT){
-    // Load indirect block, allocating if necessary.
     if((addr = ip->addrs[NDIRECT]) == 0){
       addr = balloc(ip->dev);
       if(addr == 0)
         return 0;
       ip->addrs[NDIRECT] = addr;
     }
+
     bp = bread(ip->dev, addr);
     a = (uint*)bp->data;
+
     if((addr = a[bn]) == 0){
       addr = balloc(ip->dev);
       if(addr){
@@ -436,6 +439,55 @@ bmap(struct inode *ip, uint bn)
         log_write(bp);
       }
     }
+
+    brelse(bp);
+    return addr;
+  }
+
+  bn -= NINDIRECT;
+
+  // Doubly-indirect addressing
+  if(bn < NINDIRECT * NINDIRECT){
+
+    if((addr = ip->addrs[NDIRECT + 1]) == 0){
+      addr = balloc(ip->dev);
+      if(addr == 0)
+        return 0;
+      ip->addrs[NDIRECT + 1] = addr;
+    }
+
+    bp = bread(ip->dev, addr);
+    a = (uint*)bp->data;
+
+    uint outer = bn / NINDIRECT;
+    uint inner = bn % NINDIRECT;
+
+    if(a[outer] == 0){
+      a[outer] = balloc(ip->dev);
+
+      if(a[outer] == 0){
+        brelse(bp);
+        return 0;
+      }
+
+      log_write(bp);
+    }
+
+    addr = a[outer];
+    brelse(bp);
+
+    bp = bread(ip->dev, addr);
+    a = (uint*)bp->data;
+
+    if((addr = a[inner]) == 0){
+      addr = balloc(ip->dev);
+
+      if(addr){
+        a[inner] = addr;
+        log_write(bp);
+      }
+    }
+
     brelse(bp);
     return addr;
   }
