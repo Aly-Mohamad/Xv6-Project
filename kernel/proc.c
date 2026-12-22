@@ -132,14 +132,17 @@ found:
     return 0;
   }
 
-  #ifdef LAB_PGTABLE
-    if(mappages(pagetablem, USYSCALL, PGSIZE, (uint64)(p->usyscall), PTE_R | PTE_U)<0){
-      uvmunmap(pagetablem, TRAPFRAME, 1, 0);
-      uvmunmap(pagetablem, TRAMPOLINE, 1, 0);
-      uvmfree(pagetable, 0);
-      return 0;
-    }
-  #endif
+#ifdef LAB_PGTBL
+  // Allocate the shared pid page.
+  if((p->usyscall = (struct usyscall *)kalloc()) == 0){
+    freeproc(p);
+    release(&p->lock);
+    return 0;
+  }
+  memset(p->usyscall, 0, PGSIZE);
+  p->usyscall->pid = p->pid;
+#endif
+
   // An empty user page table.
   p->pagetable = proc_pagetable(p);
   if(p->pagetable == 0){
@@ -215,8 +218,20 @@ proc_pagetable(struct proc *p)
     return 0;
   }
 
+#ifdef LAB_PGTBL
+  if (mappages(pagetable, USYSCALL, PGSIZE,
+               (uint64)(p->usyscall), PTE_R | PTE_U) < 0)
+  {
+    uvmunmap(pagetable, TRAPFRAME, 1, 0);
+    uvmunmap(pagetable, TRAMPOLINE, 1, 0);
+    uvmfree(pagetable, 0);
+    return 0;
+  }
+#endif
+
   return pagetable;
 }
+
 
 // Free a process's page table, and free the
 // physical memory it refers to.
@@ -228,7 +243,6 @@ proc_freepagetable(pagetable_t pagetable, uint64 sz)
   #ifdef LAB_PGTBL
     uvmunmap(pagetable, USYSCALL, 1, 0);
   #endif
-    uvmunmap(pagetable, USYSCALL, 1, 0);
   uvmfree(pagetable, sz);
 }
 
