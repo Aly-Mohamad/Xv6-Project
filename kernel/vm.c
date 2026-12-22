@@ -142,9 +142,29 @@ walkaddr(pagetable_t pagetable, uint64 va)
 
 
 #if defined(LAB_PGTBL) || defined(SOL_MMAP) || defined(SOL_COW)
+static void vmprint_walk(pagetable_t pagetable,int level, uint64 address){
+  for(int i = 0; i < 512; i++){
+    pte_t pte = pagetable[i];
+    if((pte & PTE_V) == 0)
+      continue;
+    uint64 new_address = address + ((uint64)i << PXSHIFT(level));    
+    for(int count = 0;count < 3-level;count ++){
+      if (count == 0){
+        printf("..");
+        continue;
+      }
+      printf(" ..");
+    }
+    printf("%p: pte %p pa %p\n",(void*)new_address,(uint64*)pte,(uint64*)PTE2PA(pte));
+    if(!PTE_LEAF(pte)){
+      vmprint_walk((pagetable_t)PTE2PA(pte),level-1,new_address);
+    }
+  }
+}
 void
 vmprint(pagetable_t pagetable) {
-  // your code here
+    printf("page table %p\n",(void*)pagetable);
+    vmprint_walk(pagetable,2,0);
 }
 #endif
 
