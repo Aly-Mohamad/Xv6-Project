@@ -149,10 +149,6 @@ static void vmprint_walk(pagetable_t pagetable,int level, uint64 address){
       continue;
     uint64 new_address = address + ((uint64)i << PXSHIFT(level));    
     for(int count = 0;count < 3-level;count ++){
-      if (count == 0){
-        printf("..");
-        continue;
-      }
       printf(" ..");
     }
     printf("%p: pte %p pa %p\n",(void*)new_address,(uint64*)pte,(uint64*)PTE2PA(pte));
